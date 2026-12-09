@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>互動式虛擬三角板</title>
+<style>
+  :root { color-scheme: light; --ink:#25334a; --blue:#4f83bd; --line:#60758e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif; color:var(--ink); background:#eef3f8; }
+  header { padding:16px 20px 10px; background:white; border-bottom:1px solid #d8e1eb; }
+  h1 { margin:0 0 5px; font-size:22px; }
+  header p { margin:0; color:#52657a; font-size:14px; }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:9px; padding:12px 16px; background:#f8fbff; border-bottom:1px solid #d8e1eb; }
+  button, select, input { font:inherit; }
+  button, select { border:1px solid #b9c9da; background:white; color:#263b52; border-radius:9px; padding:8px 12px; cursor:pointer; }
+  button.active { background:#dcecff; border-color:#4f83bd; font-weight:700; }
+  button:hover { background:#edf5ff; }
+  .angle { display:flex; align-items:center; gap:8px; padding-left:6px; }
+  input[type=range] { width:140px; accent-color:#4f83bd; }
+  #angleValue { min-width:42px; font-variant-numeric:tabular-nums; }
+  .stage-wrap { padding:14px; }
+  .hint { max-width:1100px; margin:0 auto 9px; color:#52657a; font-size:13px; }
+  #stage { position:relative; width:min(1100px,100%); height:min(70vh,650px); min-height:430px; margin:auto; overflow:hidden; border:1px solid #b9c9da; border-radius:12px; background-color:#fff; background-image:linear-gradient(#eaf0f6 1px,transparent 1px),linear-gradient(90deg,#eaf0f6 1px,transparent 1px); background-size:25px 25px; touch-action:none; }
+  #board { position:absolute; left:50%; top:50%; width:440px; height:440px; transform:translate(-50%,-50%); touch-action:none; cursor:grab; user-select:none; z-index:2; }
+  #drawCanvas { position:absolute; inset:0; width:100%; height:100%; z-index:3; pointer-events:none; touch-action:none; }
+  #drawCanvas.enabled { pointer-events:auto; cursor:crosshair; }
+  .tool-label { font-size:13px; color:#52657a; margin-left:4px; }
+  #board:active { cursor:grabbing; }
+  #board svg { width:100%; height:100%; overflow:visible; }
+  .triangle { fill:rgba(102,171,224,.25); stroke:#28669d; stroke-width:2.4; }
+  .inner { fill:none; stroke:rgba(40,102,157,.42); stroke-width:1; }
+  .label { fill:#1f527e; font-size:15px; font-weight:700; }
+  .rotate-handle { fill:#fff; stroke:#1f527e; stroke-width:2; cursor:crosshair; }
+  .status { max-width:1100px; margin:10px auto 0; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:#52657a; font-size:13px; }
+  @media(max-width:600px){ #board{width:340px;height:340px} #stage{min-height:400px} h1{font-size:19px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>互動式虛擬三角板</h1>
+  <p>拖曳三角板移動；拖曳上方圓形控制點旋轉；可切換 45°／30°–60° 三角板。</p>
+</header>
+<div class="toolbar">
+  <button id="b45" class="active" type="button">45°–45°–90°</button>
+  <button id="b3060" type="button">30°–60°–90°</button>
+  <button id="reset" type="button">三角板回中央</button>
+  <button id="mirrorTool" type="button">鏡像翻轉</button>
+  <button id="moveTool" type="button" class="active">移動／旋轉三角板</button>
+  <button id="selectTool" type="button">拖曳已畫圖形</button>
+  <button id="circleTool" type="button">畫圓</button>
+  <button id="lineTool" type="button">畫直線</button>
+  <button id="undo" type="button">復原</button>
+  <button id="clear" type="button">清除線條</button>
+  <button id="grid" type="button" class="active">顯示格線</button>
+  <div class="angle">
+    <label for="rotation">旋轉角度</label>
+    <input id="rotation" type="range" min="0" max="359" value="0">
+    <span id="angleValue">0°</span>
+  </div>
+</div>
+<div class="stage-wrap">
+  <div class="hint">操作提示：選「移動／旋轉三角板」可拖曳三角板或頂端圓點旋轉；選「畫圓」或「畫直線」拖曳繪圖；選「拖曳已畫圖形」可移動已畫好的圓或直線。觸控螢幕也可用手指操作。</div>
+  <div id="stage">
+    <canvas id="drawCanvas"></canvas>
+    <div id="board" aria-label="可拖曳旋轉的透明三角板">
+      <svg viewBox="0 0 440 440" role="img" aria-label="透明三角板">
+        <g id="rotor">
+          <g id="mirrorGroup">
+          <polygon id="tri" class="triangle" points="90,330 350,330 90,70"/>
+          <path class="inner" d="M90 330 L90 70 M90 330 L350 330"/>
+          <path class="inner" d="M110 310 L110 90 L330 310 Z"/>
+          <path class="inner" d="M90 300 A30 30 0 0 1 120 330"/>
+          <text id="labA" class="label" x="72" y="350">90°</text>
+          <text id="labB" class="label" x="190" y="350">45°</text>
+          <text id="labC" class="label" x="55" y="190">45°</text>
+          <circle class="rotate-handle" cx="220" cy="40" r="10"/>
+          <text x="238" y="45" class="label">旋轉</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="status"><span id="typeText">目前：45°–45°–90° 三角板</span><span>透明藍色區域代表三角板</span></div>
+</div>
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const board = document.getElementById('board');
+  const rotor = document.getElementById('rotor');
+  const slider = document.getElementById('rotation');
+  const angleValue = document.getElementById('angleValue');
+  const gridBtn = document.getElementById('grid');
+  const canvas = document.getElementById('drawCanvas');
+  const ctx = canvas.getContext('2d');
+  const drawing = [];
+  let preview = null;
+  let tool = 'move';
+  let angle = 0, x = 0, y = 0, mode = '45', action = null, mirrored = false;
+  const center = () => ({x:stage.clientWidth/2, y:stage.clientHeight/2});
+  function render(){
+    board.style.left = x + 'px'; board.style.top = y + 'px';
+    rotor.setAttribute('transform', `translate( ${mirrored ? 440 : 0} 0) scale(${mirrored ? -1 : 1} 1) rotate(${angle} 220 220)`);
+    slider.value = angle; angleValue.textContent = angle + '°';
+  }
+  function resizeCanvas(){
+    const dpr = window.devicePixelRatio || 1;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    redraw();
+  }
+  function drawShape(shape){
+    ctx.beginPath();
+    if(shape.kind==='line'){
+      ctx.moveTo(shape.x1,shape.y1); ctx.lineTo(shape.x2,shape.y2);
+    } else {
+      ctx.arc(shape.x1,shape.y1,Math.hypot(shape.x2-shape.x1,shape.y2-shape.y1),0,Math.PI*2);
+    }
+    ctx.strokeStyle='#126bd1'; ctx.lineWidth=2.5; ctx.lineCap='round'; ctx.stroke();
+  }
+  function redraw(){
+    if(!ctx)return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawing.forEach(drawShape);
+    if(preview) drawShape(preview);
+  }
+  function chooseTool(next){
+    tool=next;
+    canvas.classList.toggle('enabled',tool!=='move');
+    document.getElementById('moveTool').classList.toggle('active',tool==='move');
+    document.getElementById('selectTool').classList.toggle('active',tool==='select');
+    document.getElementById('circleTool').classList.toggle('active',tool==='circle');
+    document.getElementById('lineTool').classList.toggle('active',tool==='line');
+    board.style.pointerEvents=tool==='move'?'auto':'none';
+    stage.style.cursor=(tool==='circle'||tool==='line')?'crosshair':(tool==='select'?'move':'default');
+  }
+  function distanceToSegment(p,a,b){
+    const dx=b.x-a.x, dy=b.y-a.y;
+    const len=dx*dx+dy*dy;
+    if(!len)return Math.hypot(p.x-a.x,p.y-a.y);
+    const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len));
+    return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
+  }
+  function hitShape(p){
+    for(let i=drawing.length-1;i>=0;i--){
+      const s=drawing[i];
+      if(s.kind==='circle'){
+        const r=Math.hypot(s.x2-s.x1,s.y2-s.y1);
+        if(Math.hypot(p.x-s.x1,p.y-s.y1)<=r+12) return i;
+      } else if(distanceToSegment(p,{x:s.x1,y:s.y1},{x:s.x2,y:s.y2})<12) return i;
+    }
+    return -1;
+  }
+  function canvasPoint(e){
+    const r=canvas.getBoundingClientRect();
+    return {x:e.clientX-r.left,y:e.clientY-r.top};
+  }
+  let movingShape = null;
+  canvas.addEventListener('pointerdown',e=>{
+    if(tool==='move')return;
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    const p=canvasPoint(e);
+    if(tool==='select'){
+      const index=hitShape(p);
+      if(index>=0){
+        const s=drawing[index];
+        movingShape={index,lastX:p.x,lastY:p.y};
+        canvas.style.cursor='grabbing';
+      }
+      return;
+    }
+    preview={kind:tool,x1:p.x,y1:p.y,x2:p.x,y2:p.y};
+    redraw();
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const p=canvasPoint(e);
+    if(movingShape){
+      const s=drawing[movingShape.index], dx=p.x-movingShape.lastX, dy=p.y-movingShape.lastY;
+      s.x1+=dx; s.y1+=dy; s.x2+=dx; s.y2+=dy;
+      movingShape.lastX=p.x; movingShape.lastY=p.y; redraw();
+      return;
+    }
+    if(!preview)return;
+    preview.x2=p.x; preview.y2=p.y; redraw();
+  });
+  function finishDrawing(){
+    if(movingShape){movingShape=null;canvas.style.cursor='move';}
+    if(preview){
+      if(Math.hypot(preview.x2-preview.x1,preview.y2-preview.y1)>3) drawing.push(preview);
+      preview=null; redraw();
+    }
+  }
+  canvas.addEventListener('pointerup',finishDrawing);
+  canvas.addEventListener('pointercancel',finishDrawing);
+  function setMode(m){
+    mode=m;
+    document.getElementById('b45').classList.toggle('active',m==='45');
+    document.getElementById('b3060').classList.toggle('active',m==='3060');
+    const tri=document.getElementById('tri');
+    if(m==='45'){
+      tri.setAttribute('points','90,330 350,330 90,70');
+      document.getElementById('labA').textContent='90°';
+      document.getElementById('labB').textContent='45°';
+      document.getElementById('labC').textContent='45°';
+      document.getElementById('typeText').textContent='目前：45°–45°–90° 三角板';
+    } else {
+      tri.setAttribute('points','90,330 350,330 90,180');
+      document.getElementById('labA').textContent='90°';
+      document.getElementById('labB').textContent='30°';
+      document.getElementById('labC').textContent='60°';
+      document.getElementById('typeText').textContent='目前：30°–60°–90° 三角板';
+    }
+  }
+  function point(e){ const r=stage.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top}; }
+  board.addEventListener('pointerdown', e=>{
+    e.preventDefault(); board.setPointerCapture(e.pointerId);
+    const p=point(e), c={x,y};
+    const localX=p.x-x+220, localY=p.y-y+220;
+    const a=-angle*Math.PI/180;
+    const lx=(localX-220)*Math.cos(a)-(localY-220)*Math.sin(a)+220;
+    const ly=(localX-220)*Math.sin(a)+(localY-220)*Math.cos(a)+220;
+    action = Math.hypot(lx-220,ly-40)<25 ? {kind:'rotate'} : {kind:'move',dx:p.x-x,dy:p.y-y};
+  });
+  board.addEventListener('pointermove',e=>{
+    if(!action)return;
+    const p=point(e);
+    if(action.kind==='move'){x=p.x-action.dx;y=p.y-action.dy;}
+    else {angle=(Math.round(Math.atan2(p.y-y,p.x-x)*180/Math.PI)+90+360)%360;}
+    render();
+  });
+  function stop(){action=null;}
+  board.addEventListener('pointerup',stop); board.addEventListener('pointercancel',stop);
+  slider.addEventListener('input',()=>{angle=Number(slider.value);render();});
+  document.getElementById('b45').addEventListener('click',()=>setMode('45'));
+  document.getElementById('b3060').addEventListener('click',()=>setMode('3060'));
+  document.getElementById('reset').addEventListener('click',()=>{const c=center();x=c.x;y=c.y;angle=0;mirrored=false;render();});
+  document.getElementById('mirrorTool').addEventListener('click',()=>{mirrored=!mirrored;render();});
+  document.getElementById('moveTool').addEventListener('click',()=>chooseTool('move'));
+  document.getElementById('selectTool').addEventListener('click',()=>chooseTool('select'));
+  document.getElementById('circleTool').addEventListener('click',()=>chooseTool('circle'));
+  document.getElementById('lineTool').addEventListener('click',()=>chooseTool('line'));
+  document.getElementById('undo').addEventListener('click',()=>{drawing.pop();redraw();});
+  document.getElementById('clear').addEventListener('click',()=>{drawing.length=0;preview=null;redraw();});
+  gridBtn.addEventListener('click',()=>{const on=gridBtn.classList.toggle('active');stage.style.backgroundImage=on?'linear-gradient(#eaf0f6 1px,transparent 1px),linear-gradient(90deg,#eaf0f6 1px,transparent 1px)':'none';});
+  const c=center();x=c.x;y=c.y;render();resizeCanvas();
+  window.addEventListener('resize',()=>{const c=center();x=c.x;y=c.y;render();resizeCanvas();});
+})();
+</script>
+</body>
+</html>
